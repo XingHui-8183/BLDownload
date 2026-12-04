@@ -38,7 +38,7 @@ public class BiliApi
             OwnerName = data.TryGetProperty("owner", out var owner) && owner.TryGetProperty("name", out var on)
                 ? on.GetString() ?? "" : "",
         };
-        if (data.TryGetProperty("pages", out var pages))
+        if (data.TryGetProperty("pages", out var pages) && pages.ValueKind == JsonValueKind.Array)
             foreach (var p in pages.EnumerateArray())
                 info.Pages.Add(new PageItem
                 {
@@ -80,7 +80,7 @@ public class BiliApi
             IsBangumi = true,
             CoverUrl = NormalizeUrl(result.TryGetProperty("cover", out var cv) ? cv.GetString() ?? "" : ""),
         };
-        if (result.TryGetProperty("episodes", out var eps))
+        if (result.TryGetProperty("episodes", out var eps) && eps.ValueKind == JsonValueKind.Array)
         {
             int i = 1;
             foreach (var e in eps.EnumerateArray())
@@ -138,14 +138,18 @@ public class BiliApi
     {
         using var req = new HttpRequestMessage(HttpMethod.Get, url);
         req.Headers.Referrer = new Uri(referer);
-        var resp = await _http.SendAsync(req);
-        resp.EnsureSuccessStatusCode();
+        using var resp = await _http.SendAsync(req);
+        if (!resp.IsSuccessStatusCode)
+        {
+            string hint = (int)resp.StatusCode == 412 ? "，请稍后重试，或在浏览器中确认可以正常访问B站" : "";
+            throw new InvalidOperationException($"B站接口 {new Uri(url).AbsolutePath} 请求失败：HTTP {(int)resp.StatusCode}{hint}");
+        }
         var text = await resp.Content.ReadAsStringAsync();
         try { return JsonDocument.Parse(text); }
         catch (JsonException)
         {
             // 非 JSON（被风控返回 HTML）时给出可诊断错误
-            throw new InvalidOperationException($"B站接口返回异常内容(可能被风控): {url[..Math.Min(80, url.Length)]}");
+            throw new InvalidOperationException($"B站接口返回异常内容(可能被风控): {new Uri(url).AbsolutePath}");
         }
     }
 
@@ -185,7 +189,7 @@ public class BiliApi
             play.Message = root.TryGetProperty("message", out var m) ? m.GetString() ?? $"code={code}" : $"code={code}";
 
         // 清晰度列表
-        if (FindFirst(root, "support_formats") is JsonElement sf)
+        if (FindFirst(root, "support_formats") is JsonElement sf && sf.ValueKind == JsonValueKind.Array)
             foreach (var f in sf.EnumerateArray())
             {
                 string label = f.TryGetProperty("new_description", out var nd) && nd.ValueKind == JsonValueKind.String
@@ -198,16 +202,16 @@ public class BiliApi
             }
 
         // DASH 流
-        if (FindFirst(root, "dash") is JsonElement dash)
+        if (FindFirst(root, "dash") is JsonElement dash && dash.ValueKind == JsonValueKind.Object)
         {
-            if (dash.TryGetProperty("video", out var vids))
+            if (dash.TryGetProperty("video", out var vids) && vids.ValueKind == JsonValueKind.Array)
                 foreach (var v in vids.EnumerateArray()) play.Videos.Add(ReadStream(v));
-            if (dash.TryGetProperty("audio", out var auds))
+            if (dash.TryGetProperty("audio", out var auds) && auds.ValueKind == JsonValueKind.Array)
                 foreach (var a in auds.EnumerateArray()) play.Audios.Add(ReadStream(a));
         }
 
         // 传统 mp4 分片回退
-        if (play.Videos.Count == 0 && FindFirst(root, "durl") is JsonElement durl)
+        if (play.Videos.Count == 0 && FindFirst(root, "durl") is JsonElement durl && durl.ValueKind == JsonValueKind.Array)
             foreach (var seg in durl.EnumerateArray())
                 if (seg.TryGetProperty("url", out var u)) play.DurlSegments.Add(u.GetString()!);
 
@@ -228,12 +232,12 @@ public class BiliApi
             FrameRate = e.TryGetProperty("frameRate", out var fr) && fr.ValueKind == JsonValueKind.String
                 ? (double.TryParse(fr.GetString(), out var f) ? f : 0) : 0,
         };
-        if (e.TryGetProperty("backupUrl", out var bu))
+        if (e.TryGetProperty("backupUrl", out var bu) && bu.ValueKind == JsonValueKind.Array)
         {
             foreach (var item in bu.EnumerateArray())
                 if (item.ValueKind == JsonValueKind.String) s.BackupUrls.Add(item.GetString()!);
         }
-        else if (e.TryGetProperty("backup_url", out var bu2))
+        else if (e.TryGetProperty("backup_url", out var bu2) && bu2.ValueKind == JsonValueKind.Array)
         {
             foreach (var item in bu2.EnumerateArray())
                 if (item.ValueKind == JsonValueKind.String) s.BackupUrls.Add(item.GetString()!);

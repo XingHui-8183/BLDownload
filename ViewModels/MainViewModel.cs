@@ -152,6 +152,10 @@ public partial class MainViewModel : ObservableObject
             // 因此必须与真实流 id 取交集，避免用户选到下载不到的档位。
             StatusText = "获取清晰度列表…";
             var play = await _orchestrator.FetchPlayAsync(_currentInfo, _currentInfo.Pages[0]);
+            if (play.Videos.Count == 0 && play.DurlSegments.Count == 0)
+                throw new InvalidOperationException(string.IsNullOrWhiteSpace(play.Message)
+                    ? "未获取到可播放的视频流，请稍后重试或在浏览器中确认该视频可以播放"
+                    : play.Message);
             var availableIds = play.Videos.Select(v => v.Id)
                 .Concat(play.DurlSegments.Count > 0 ? new[] { 32, 16 } : Array.Empty<int>())
                 .ToHashSet();

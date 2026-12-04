@@ -24,7 +24,15 @@ public class WbiSigner
         if (_mixKey != null && DateTime.UtcNow - _cachedAt < TimeSpan.FromMinutes(10))
             return _mixKey;
 
-        var json = await http.GetStringAsync("https://api.bilibili.com/x/web-interface/nav");
+        using var req = new HttpRequestMessage(HttpMethod.Get, "https://api.bilibili.com/x/web-interface/nav");
+        req.Headers.Referrer = new Uri(BiliApi.UgcReferer);
+        using var resp = await http.SendAsync(req);
+        if (!resp.IsSuccessStatusCode)
+        {
+            string hint = (int)resp.StatusCode == 412 ? "，请稍后重试，或在浏览器中确认可以正常访问B站" : "";
+            throw new InvalidOperationException($"B站接口 {req.RequestUri!.AbsolutePath} 请求失败：HTTP {(int)resp.StatusCode}{hint}");
+        }
+        var json = await resp.Content.ReadAsStringAsync();
         using var doc = JsonDocument.Parse(json);
         var wbi = doc.RootElement.GetProperty("data").GetProperty("wbi_img");
         string imgKey = ExtractKey(wbi.GetProperty("img_url").GetString()!);
